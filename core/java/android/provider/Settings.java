@@ -6901,6 +6901,12 @@ public final class Settings {
          */
 
         /**
+         * Whether to scroll long texts on toast
+         * @hide
+         */
+        public static final String ENABLE_SCROLL_TOAST_TEXT = "enable_scroll_toast_text";
+
+        /**
          * Keys we no longer back up under the current schema, but want to continue to
          * process when restoring historical backup datasets.
          *
