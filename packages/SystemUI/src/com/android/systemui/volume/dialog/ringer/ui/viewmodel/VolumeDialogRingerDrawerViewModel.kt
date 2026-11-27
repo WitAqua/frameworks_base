@@ -63,6 +63,8 @@ import kotlinx.coroutines.launch
 
 private const val DRAWER_STATE_ANIMATION_DURATION = 400L
 private const val SHOW_RINGER_TOAST_COUNT = 12
+// How long the last quick toggled mode is trusted over the (possibly stale) bound state.
+private const val PENDING_RINGER_MODE_TIMEOUT = 1000L
 private val RINGER_MODE_CYCLE =
     listOf(
         RingerMode(RINGER_MODE_NORMAL),
@@ -123,6 +125,8 @@ constructor(
     private var level = -1
     private var levelMax = -1
     @Volatile private var lastRingerModel: VolumeDialogRingerModel? = null
+    private var pendingRingerMode: RingerMode? = null
+    private var pendingRingerModeTime = 0L
 
     // Vibration attributes.
     private val sonificiationVibrationAttributes =
@@ -151,8 +155,9 @@ constructor(
     fun onRingerButtonClicked(ringerMode: RingerMode, isSelectedButton: Boolean = false) {
         val currentTime = systemClock.currentTimeMillis()
         if (currentTime - lastClickTime < DRAWER_STATE_ANIMATION_DURATION) return
+        // The quick toggle does not animate the drawer, so do not debounce consecutive taps.
+        if (cycleRingerModeIfClosed(ringerMode, isSelectedButton, currentTime)) return
         lastClickTime = currentTime
-        if (cycleRingerModeIfClosed(ringerMode, isSelectedButton)) return
         if (drawerState.value is RingerDrawerState.Open && !isSelectedButton) {
             Events.writeEvent(Events.EVENT_RINGER_TOGGLE, ringerMode.value)
             volumeDialogLogger.onRingerModeChanged(ringerMode)
@@ -181,14 +186,23 @@ constructor(
 
     /** Cycles normal -> vibrate -> silent when the closed ringer button is tapped. */
     private fun cycleRingerModeIfClosed(
-        currentMode: RingerMode,
+        boundMode: RingerMode,
         isSelectedButton: Boolean,
+        currentTime: Long,
     ): Boolean {
         if (drawerState.value is RingerDrawerState.Open || !isSelectedButton) return false
         val model = lastRingerModel ?: return false
         val cycle = RINGER_MODE_CYCLE.filter { model.availableModes.contains(it) }
         if (cycle.isEmpty()) return false
+        // The bound mode lags behind until AudioManager reports the change, so continue from
+        // the mode set by the previous tap when tapping in quick succession.
+        val currentMode =
+            pendingRingerMode?.takeIf {
+                currentTime - pendingRingerModeTime < PENDING_RINGER_MODE_TIMEOUT
+            } ?: boundMode
         val nextMode = cycle[(cycle.indexOf(currentMode) + 1) % cycle.size]
+        pendingRingerMode = nextMode
+        pendingRingerModeTime = currentTime
         if (nextMode.value == RINGER_MODE_NORMAL && model.level == 0) {
             // Unmute the ring stream so the ringer is audible.
             ringerInteractor.setRingStreamVolume(1)
@@ -208,6 +222,7 @@ constructor(
     fun onRingerButtonLongClicked(ringerMode: RingerMode): Boolean {
         if (drawerState.value is RingerDrawerState.Open) return false
         lastClickTime = systemClock.currentTimeMillis()
+        pendingRingerMode = null
         vibrator.vibrate(
             VibrationEffect.get(VibrationEffect.EFFECT_HEAVY_CLICK),
             sonificiationVibrationAttributes,

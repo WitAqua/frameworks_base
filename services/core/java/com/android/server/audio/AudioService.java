@@ -14872,10 +14872,14 @@ public class AudioService extends IAudioService.Stub
         private boolean mVisible;
         private long mNextLongPress;
         private int mLongPressTimeout;
+        // Whether an adjustment was suppressed to bring up the UI since the last visibility change
+        private boolean mSuppressedWhileInvisible;
+        private PowerManager mPowerManager;
 
         public void setController(IVolumeController controller) {
             mController = controller;
             mVisible = false;
+            mSuppressedWhileInvisible = false;
         }
 
         public IVolumeController getController() {
@@ -14893,37 +14897,35 @@ public class AudioService extends IAudioService.Stub
             }
             boolean suppress = false;
             // Intended behavior:
-            // 1/ if the stream is not the default UI stream, do not suppress (as it is not involved
-            //    in bringing up the UI)
-            // 2/ if the resolved and default stream is MUSIC, and media is playing, do not suppress
-            // 3/ otherwise suppress the first adjustments that occur during the "long press
-            //    timeout" interval. Note this is true regardless of whether this is a "real long
-            //    press" (where the user keeps pressing on the volume button), or repeated single
-            //    presses (here we don't know if we are in a real long press, or repeated fast
-            //    button presses).
-            //    Once the long press timeout occurs (mNextLongPress reset to 0), do not suppress.
-            // Example: for a default and resolved stream of MUSIC, this allows modifying rapidly
-            // the volume when media is playing (whether by long press or repeated individual
-            // presses), or to bring up the volume UI when media is not playing, in order to make
-            // another change (e.g. switch ringer modes) without changing media volume.
-            if (resolvedStream == DEFAULT_VOL_STREAM_NO_PLAYBACK && mController != null) {
-                // never suppress media vol adjustement during media playback
-                if (resolvedStream == AudioSystem.STREAM_MUSIC
-                        && mAudioSystem.isStreamActive(AudioSystem.STREAM_MUSIC, mLongPressTimeout))
-                {
-                    // media is playing, adjust the volume right away
-                    return false;
-                }
-
+            // 1/ the first adjustment that brings up the volume UI only shows the UI, whatever
+            //    the stream is and whether media is playing, so the UI can be brought up to make
+            //    another change (e.g. switch ringer modes) without changing any volume.
+            // 2/ suppress the following adjustments that occur during the "long press timeout"
+            //    interval. Note this is true regardless of whether this is a "real long press"
+            //    (where the user keeps pressing on the volume button), or repeated single presses
+            //    (here we don't know if we are in a real long press, or repeated fast button
+            //    presses). Once the long press timeout occurs (mNextLongPress reset to 0), do not
+            //    suppress.
+            // 3/ do not suppress when the UI will not be shown: while the screen is off, or when
+            //    a previous suppression did not bring up the UI.
+            if (mController != null) {
                 final long now = SystemClock.uptimeMillis();
                 if ((flags & AudioManager.FLAG_SHOW_UI) != 0 && !mVisible) {
-                    // UI is not visible yet, adjustment is ignored
-                    if (mNextLongPress < now) {
-                        mNextLongPress =
-                                now + (mVolumeControllerLongPressEnabled.get() ? mLongPressTimeout
-                                        : 0);
+                    if (mSuppressedWhileInvisible && now > mNextLongPress) {
+                        // UI did not show up for the previous suppression, adjust right away
+                        mNextLongPress = 0;
+                    } else if (!isInteractive()) {
+                        // UI is not shown while the screen is off, adjust right away
+                    } else {
+                        // UI is not visible yet, adjustment is ignored
+                        if (mNextLongPress < now) {
+                            mNextLongPress = now
+                                    + (mVolumeControllerLongPressEnabled.get() ? mLongPressTimeout
+                                            : 0);
+                        }
+                        mSuppressedWhileInvisible = true;
+                        suppress = true;
                     }
-                    suppress = true;
                 } else if (mNextLongPress > 0) {  // in a long-press
                     if (now > mNextLongPress) {
                         // long press triggered, no more suppression
@@ -14937,8 +14939,16 @@ public class AudioService extends IAudioService.Stub
             return suppress;
         }
 
+        private boolean isInteractive() {
+            if (mPowerManager == null) {
+                mPowerManager = mContext.getSystemService(PowerManager.class);
+            }
+            return mPowerManager == null || mPowerManager.isInteractive();
+        }
+
         public void setVisible(boolean visible) {
             mVisible = visible;
+            mSuppressedWhileInvisible = false;
         }
 
         public boolean isSameBinder(IVolumeController controller) {
