@@ -18,10 +18,10 @@
     xmlns:androidprv="http://schemas.android.com/apk/prv/res/android"
     android:color="?attr/wallpaperTextColorSecondary">
     <item android:id="@android:id/background">
-        <shape android:shape="rectangle">
+        <com.android.keyguard.LiquidGlassDrawable>
             <solid android:color="@color/materialColorTertiaryFixed"/>
             <corners android:radius="24dp"/>
-        </shape>
+        </com.android.keyguard.LiquidGlassDrawable>
     </item>
     <item android:id="@android:id/mask">
         <shape android:shape="rectangle">

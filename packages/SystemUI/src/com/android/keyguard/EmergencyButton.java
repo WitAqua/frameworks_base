@@ -17,6 +17,11 @@
 package com.android.keyguard;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
+import android.content.res.TypedArray;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.text.TextUtils;
@@ -76,13 +81,23 @@ public class EmergencyButton extends Button {
         }
         if (Flags.bouncerUiRevamp2()) {
             setTypeface(Typeface.create(FontStyles.GSF_TITLE_MEDIUM, Typeface.NORMAL));
-            Drawable background = getBackground();
             int bgColor = mContext.getColor(KeyguardBouncerConstants.Color.actionButtonBg);
-            if (background != null) {
-                background.setTint(bgColor);
-            } else {
-                setBackgroundColor(bgColor);
-            }
+            // XML drawable copies lose the LiquidGlassDrawable subclass; set it in code.
+            float density = getResources().getDisplayMetrics().density;
+            LiquidGlassDrawable glassBackground = new LiquidGlassDrawable();
+            glassBackground.setDensity(density);
+            glassBackground.setCornerRadius(24f * density);
+            glassBackground.setColor(bgColor);
+            glassBackground.setTint(bgColor);
+            GradientDrawable mask = new GradientDrawable();
+            mask.setCornerRadius(24f * density);
+            mask.setColor(Color.WHITE);
+            TypedArray a = mContext.obtainStyledAttributes(
+                    new int[]{com.android.systemui.res.R.attr.wallpaperTextColorSecondary});
+            int rippleColor = a.getColor(0, Color.GRAY);
+            a.recycle();
+            setBackground(new RippleDrawable(
+                    ColorStateList.valueOf(rippleColor), glassBackground, mask));
             setTextColor(mContext.getColor(KeyguardBouncerConstants.Color.actionButtonText));
         }
     }

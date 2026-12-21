@@ -58,7 +58,18 @@ public class NumPadButton extends AlphaOptimizedImageButton
     public NumPadButton(Context context, AttributeSet attrs) {
         super(context, attrs);
         mStyleAttr = attrs.getStyleAttribute();
+        setGlassBackground();
         setupAnimator();
+    }
+
+    // XML drawable copies lose the LiquidGlassDrawable subclass; set it in code.
+    private void setGlassBackground() {
+        LiquidGlassDrawable glassBackground = new LiquidGlassDrawable();
+        glassBackground.setDensity(getResources().getDisplayMetrics().density);
+        if (Flags.bouncerUiRevamp2()) {
+            glassBackground.setTint(BouncerColors.pinActionBg(getContext()));
+        }
+        setBackground(glassBackground);
     }
 
     @Override
@@ -176,12 +187,7 @@ public class NumPadButton extends AlphaOptimizedImageButton
             if (mDefaultDrawable != 0) {
                 setImageResource(mDefaultDrawable);
             }
-            Drawable bgDrawable = getContext().getDrawable(R.drawable.num_pad_key_background);
-            if (Flags.bouncerUiRevamp2() && bgDrawable != null) {
-                int bgColor = BouncerColors.pinActionBg(getContext());
-                bgDrawable.setTint(bgColor);
-            }
-            setBackground(bgDrawable);
+            setGlassBackground();
         }
         setupAnimator();
         reloadColors();

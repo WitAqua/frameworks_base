@@ -124,6 +124,10 @@ public class NumPadKey extends ViewGroup implements NumPadAnimationListener, Num
 
         updateText();
 
+        // XML drawable copies lose the LiquidGlassDrawable subclass; set it in code.
+        LiquidGlassDrawable glassBackground = new LiquidGlassDrawable();
+        glassBackground.setDensity(getResources().getDisplayMetrics().density);
+        setBackground(glassBackground);
         Drawable background = getBackground();
         if (background instanceof GradientDrawable) {
             mAnimator = new NumPadAnimator(context, background.mutate(),
