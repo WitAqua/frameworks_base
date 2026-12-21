@@ -1,0 +1,27 @@
+{
+  "comments": [
+    {
+      "unresolved": true,
+      "key": {
+        "uuid": "5fee2bfe_695a5f89",
+        "filename": "packages/SystemUI/res-keyguard/drawable/witaqua_liquid_glass_background.xml",
+        "patchSetId": 1
+      },
+      "lineNbr": 4,
+      "author": {
+        "id": 1000009
+      },
+      "writtenOn": "2026-12-21T12:02:34Z",
+      "side": 1,
+      "message": "Tab",
+      "range": {
+        "startLine": 3,
+        "startChar": 0,
+        "endLine": 4,
+        "endChar": 35
+      },
+      "revId": "42e99af8766be682dd37a89f2e6dc90a5a9ba081",
+      "serverId": "5a06c6fe-ecb2-400e-bcbd-78c9ba895894"
+    }
+  ]
+}
