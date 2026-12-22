@@ -51,6 +51,9 @@ constructor(
             .onEach { logChange(it) }
             .stateIn(scope, SharingStarted.Eagerly, repo.defaultLargeTiles)
 
+    val tallTilesSpecs =
+        preferencesInteractor.tallTilesSpecs.stateIn(scope, SharingStarted.Eagerly, emptySet())
+
     fun isIconTile(spec: TileSpec): Boolean = !largeTilesSpecs.value.contains(spec)
 
     /** Set the large tiles to be [specs] */
@@ -68,8 +71,19 @@ constructor(
         preferencesInteractor.removeLargeTilesSpecs(specs)
     }
 
+    /** Set the tall tiles to be [specs] */
+    fun setTallTiles(specs: Set<TileSpec>) {
+        preferencesInteractor.setTallTilesSpecs(specs)
+    }
+
+    /** Remove [specs] from the current set of tall tiles */
+    fun removeTallTiles(specs: Set<TileSpec>) {
+        preferencesInteractor.removeTallTilesSpecs(specs)
+    }
+
     fun resetToDefault() {
         preferencesInteractor.setLargeTilesSpecs(repo.defaultLargeTiles)
+        preferencesInteractor.setTallTilesSpecs(emptySet())
     }
 
     fun resize(spec: TileSpec, toIcon: Boolean) {
@@ -92,6 +106,19 @@ constructor(
                 /* uid= */ 0,
                 /* packageName= */ spec.metricSpec,
             )
+        }
+    }
+
+    fun resizeHeight(spec: TileSpec, toTall: Boolean) {
+        if (!isCurrent(spec)) {
+            return
+        }
+
+        val isTall = tallTilesSpecs.value.contains(spec)
+        if (toTall && !isTall) {
+            preferencesInteractor.setTallTilesSpecs(tallTilesSpecs.value + spec)
+        } else if (!toTall && isTall) {
+            preferencesInteractor.setTallTilesSpecs(tallTilesSpecs.value - spec)
         }
     }
 

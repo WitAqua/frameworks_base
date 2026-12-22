@@ -19,21 +19,21 @@ package com.android.systemui.qs.panels.ui.compose.infinitegrid
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.dimensionResource
-import androidx.compose.ui.util.fastMap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.compose.animation.scene.ContentScope
+import com.android.compose.animation.scene.animateElementDpAsState
 import com.android.systemui.dagger.SysUISingleton
-import com.android.systemui.grid.ui.compose.VerticalSpannedGrid
 import com.android.systemui.haptics.msdl.qs.TileHapticsViewModel
 import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.qs.panels.shared.model.SizedTileImpl
@@ -49,6 +49,7 @@ import com.android.systemui.qs.panels.ui.viewmodel.InfiniteGridViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.TextFeedbackContentViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.TileViewModel
 import com.android.systemui.qs.pipeline.shared.TileSpec
+import com.android.systemui.qs.shared.ui.QuickSettings
 import com.android.systemui.qs.shared.ui.QuickSettings.Elements.toElementKey
 import com.android.systemui.res.R
 import com.android.systemui.shade.shared.flag.DualShadeFlag
@@ -87,50 +88,73 @@ constructor(
         val columns = viewModel.columnsWithMediaViewModel.columns
         val largeTilesSpan = viewModel.columnsWithMediaViewModel.largeSpan
         val largeTiles by viewModel.iconTilesViewModel.largeTilesState
-        // Tiles or largeTiles may be updated while this is composed, so listen to any changes
+        val tallTiles by viewModel.iconTilesViewModel.tallTilesState
+        // Tiles or their sizes may be updated while composed, so listen to any changes
         val sizedTiles =
-            remember(tiles, largeTiles, largeTilesSpan) {
+            remember(tiles, largeTiles, tallTiles, largeTilesSpan) {
                 tiles.map {
-                    SizedTileImpl(it, if (largeTiles.contains(it.spec)) largeTilesSpan else 1)
+                    SizedTileImpl(
+                        it,
+                        width = if (largeTiles.contains(it.spec)) largeTilesSpan else 1,
+                        height = if (tallTiles.contains(it.spec)) 2 else 1,
+                    )
                 }
             }
         val squishiness by viewModel.squishinessViewModel.squishiness.collectAsStateWithLifecycle()
         val scope = rememberCoroutineScope()
 
+        // Recreate animation state on layout direction change: toggling force RTL in
+        // Developer options flips direction live without restarting SystemUI, and stale
+        // remembered animation state makes tile animations run mirrored.
+        val layoutDirection = LocalLayoutDirection.current
         val bounceables =
-            remember(sizedTiles) { List(sizedTiles.size) { BounceableTileViewModel() } }
-        val spans by remember(sizedTiles) { derivedStateOf { sizedTiles.fastMap { it.width } } }
-        VerticalSpannedGrid(
-            columns = columns,
-            columnSpacing = dimensionResource(R.dimen.qs_tile_margin_horizontal),
-            rowSpacing = dimensionResource(R.dimen.qs_tile_margin_vertical),
-            spans = spans,
-            keys = { sizedTiles[it].tile.spec },
-            modifier = modifier,
-        ) { spanIndex, column, isFirstInColumn, isLastInColumn ->
-            val it = sizedTiles[spanIndex]
+            remember(sizedTiles, layoutDirection) {
+                List(sizedTiles.size) { BounceableTileViewModel() }
+            }
+        key(layoutDirection) {
+            VerticalPackingGrid(
+                columns = columns,
+                columnSpacing = dimensionResource(R.dimen.qs_tile_margin_horizontal),
+                rowSpacing = dimensionResource(R.dimen.qs_tile_margin_vertical),
+                tiles = sizedTiles,
+                keys = { sizedTiles[it].tile.spec },
+                modifier = modifier,
+            ) { spanIndex, column, isFirstInColumn, isLastInColumn ->
+                val it = sizedTiles[spanIndex]
 
-            Element(it.tile.spec.toElementKey(), Modifier) {
-                Tile(
-                    tile = it.tile,
-                    iconOnly = iconTilesViewModel.isIconTile(it.tile.spec),
-                    squishiness = { squishiness },
-                    tileHapticsViewModelFactory = tileHapticsViewModelFactory,
-                    coroutineScope = scope,
-                    bounceableInfo =
-                        bounceables.bounceableInfo(
-                            it,
-                            index = spanIndex,
-                            column = column,
-                            columns = columns,
-                            isFirstInRow = isFirstInColumn,
-                            isLastInRow = isLastInColumn,
-                        ),
-                    detailsViewModel = detailsViewModel,
-                    isVisible = listening,
-                    requestToggleTextFeedback = textFeedbackViewModel::requestShowFeedback,
-                    enableRevealEffect = enableRevealEffect,
-                )
+                ElementWithValues(it.tile.spec.toElementKey(), Modifier) {
+                    val rowSpacing = dimensionResource(R.dimen.qs_tile_margin_vertical)
+                    val animatedSpanHeight =
+                        animateElementDpAsState(
+                            CommonTileDefaults.TileHeight * it.height +
+                                rowSpacing * (it.height - 1),
+                            QuickSettings.SharedValues.TileHeight,
+                        )
+                    content {
+                        Tile(
+                            tile = it.tile,
+                            iconOnly = iconTilesViewModel.isIconTile(it.tile.spec),
+                            heightSpan = it.height,
+                            squishiness = { squishiness },
+                            tileHapticsViewModelFactory = tileHapticsViewModelFactory,
+                            coroutineScope = scope,
+                            bounceableInfo =
+                                bounceables.bounceableInfo(
+                                    it,
+                                    index = spanIndex,
+                                    column = column,
+                                    columns = columns,
+                                    isFirstInRow = isFirstInColumn,
+                                    isLastInRow = isLastInColumn,
+                                ),
+                            detailsViewModel = detailsViewModel,
+                            isVisible = listening,
+                            requestToggleTextFeedback = textFeedbackViewModel::requestShowFeedback,
+                            enableRevealEffect = enableRevealEffect,
+                            animatedSpanHeight = animatedSpanHeight,
+                        )
+                    }
+                }
             }
         }
 
@@ -186,18 +210,23 @@ constructor(
         val columns = columnsViewModel.columns
         val largeTilesSpan = columnsViewModel.largeSpan
         val largeTiles by viewModel.iconTilesViewModel.largeTilesState
+        val tallTiles by viewModel.iconTilesViewModel.tallTilesState
 
         val currentTiles by rememberUpdatedState(tiles.filter { it.isCurrent })
+        val layoutDirection = LocalLayoutDirection.current
         val listState =
-            remember(columns, largeTilesSpan) {
+            remember(columns, largeTilesSpan, layoutDirection) {
                 EditTileListState(
                     currentTiles,
                     largeTiles,
+                    tallTiles,
                     columns = columns,
                     largeTilesSpan = largeTilesSpan,
                 )
             }
-        LaunchedEffect(currentTiles, largeTiles) { listState.updateTiles(currentTiles, largeTiles) }
+        LaunchedEffect(currentTiles, largeTiles, tallTiles) {
+            listState.updateTiles(currentTiles, largeTiles, tallTiles)
+        }
 
         DefaultEditTileGrid(
             listState = listState,
@@ -210,7 +239,11 @@ constructor(
         ) { action ->
             // Opening the dialog doesn't require a snapshot
             if (action != EditAction.ResetGrid) {
-                snapshotViewModel.takeSnapshot(currentTiles.map { it.tileSpec }, largeTiles)
+                snapshotViewModel.takeSnapshot(
+                    currentTiles.map { it.tileSpec },
+                    largeTiles,
+                    tallTiles,
+                )
             }
 
             when (action) {
@@ -228,6 +261,9 @@ constructor(
                 }
                 is EditAction.ResizeTile -> {
                     iconTilesViewModel.resize(action.tileSpec, action.toIcon)
+                }
+                is EditAction.ResizeTileHeight -> {
+                    iconTilesViewModel.resizeHeight(action.tileSpec, action.toTall)
                 }
                 is EditAction.SetTiles -> {
                     onSetTiles(action.tileSpecs)

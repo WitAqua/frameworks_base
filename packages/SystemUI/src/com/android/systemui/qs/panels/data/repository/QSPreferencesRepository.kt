@@ -88,6 +88,15 @@ constructor(
             }
             .flowOn(backgroundDispatcher)
 
+    /** Set of [TileSpec] to display as tall (2-row) tiles for the current user. */
+    val tallTilesSpecs: Flow<Set<TileSpec>> =
+        combine(backupRestorationEvents, userRepository.selectedUserInfo, ::Pair)
+            .flatMapLatest { (_, userInfo) ->
+                val prefs = getSharedPrefs(userInfo.id)
+                prefs.observe().emitOnStart().map { prefs.getTallTilesSpecs() }
+            }
+            .flowOn(backgroundDispatcher)
+
     /** Whether or not the edit icon tooltip was shown for the current user. */
     val editTooltipShown: Flow<Boolean> =
         combine(backupRestorationEvents, userRepository.selectedUserInfo, ::Pair)
@@ -118,6 +127,18 @@ constructor(
         }
     }
 
+    /** Sets for the current user the set of [TileSpec] to display as tall tiles. */
+    fun writeTallTileSpecs(specs: Set<TileSpec>) {
+        getSharedPrefs(userRepository.getSelectedUserInfo().id).writeTallTileSpecs(specs)
+    }
+
+    /** Remove the set of [TileSpec] from the current tall tiles. */
+    fun removeTallTileSpecs(specs: Set<TileSpec>) {
+        with(getSharedPrefs(userRepository.getSelectedUserInfo().id)) {
+            writeTallTileSpecs(getTallTilesSpecs() - specs)
+        }
+    }
+
     /** Sets the value for whether or not the edit icon tooltip was shown for the current user. */
     fun writeEditTooltipShown(value: Boolean) {
         getSharedPrefs(userRepository.getSelectedUserInfo().id).edit {
@@ -139,12 +160,22 @@ constructor(
                 .edit()
                 .remove(LARGE_TILES_SPECS_KEY)
                 .remove(LARGE_TILES_DEFAULT_KEY)
+                .remove(TALL_TILES_SPECS_KEY)
                 .apply()
         }
     }
 
     private fun SharedPreferences.writeLargeTileSpecs(specs: Set<TileSpec>) {
         edit().putStringSet(LARGE_TILES_SPECS_KEY, specs.map { it.spec }.toSet()).apply()
+    }
+
+    private fun SharedPreferences.writeTallTileSpecs(specs: Set<TileSpec>) {
+        edit().putStringSet(TALL_TILES_SPECS_KEY, specs.map { it.spec }.toSet()).apply()
+    }
+
+    private fun SharedPreferences.getTallTilesSpecs(): Set<TileSpec> {
+        return getStringSet(TALL_TILES_SPECS_KEY, emptySet())?.map { TileSpec.create(it) }?.toSet()
+            ?: emptySet()
     }
 
     private fun SharedPreferences.getLargeTilesSpecs(): Set<TileSpec> {
@@ -214,6 +245,7 @@ constructor(
     companion object {
         private const val TAG = "QSPreferencesRepository"
         private const val LARGE_TILES_SPECS_KEY = "large_tiles_specs"
+        private const val TALL_TILES_SPECS_KEY = "tall_tiles_specs"
         private const val LARGE_TILES_DEFAULT_KEY = "large_tiles_default"
         private const val EDIT_TOOLTIP_SHOWN_KEY = "edit_tooltip_shown"
         const val FILE_NAME = "quick_settings_prefs"

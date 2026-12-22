@@ -24,15 +24,12 @@ import androidx.compose.animation.core.animateOffset
 import androidx.compose.animation.core.animateSize
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.anchoredDraggable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CornerSize
-import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Icon
@@ -73,10 +70,8 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.zIndex
 import com.android.compose.modifiers.thenIf
-import com.android.systemui.common.ui.compose.gestures.dragSpy
 import com.android.systemui.compose.modifiers.sysuiResTag
 import com.android.systemui.qs.flags.QsEditModeFocusFixes
 import com.android.systemui.qs.flags.QsEditModeHoverFixes
@@ -130,8 +125,6 @@ fun InteractiveTileContainer(
     val decorationAlpha by transition.animateFloat { it.alpha }
     val badgeIconAlpha by transition.animateFloat { it.iconAlpha }
     val selectionBorderAlpha by transition.animateFloat { it.borderAlpha }
-    val isIdle = transition.currentState == transition.targetState
-    val isDraggable = tileState == Selected
     val isClickable = tileState == Selected || tileState == Removable
 
     Box(
@@ -153,7 +146,6 @@ fun InteractiveTileContainer(
             MinimumInteractiveSizeComponent(
                 angle = { decorationAngle },
                 offset = { decorationOffset },
-                excludeSystemGesture = isIdle && isDraggable,
                 isClickable = isClickable,
                 onClick = onClick,
                 rippleRadius = tileState.decoration().rippleRadius,
@@ -181,19 +173,8 @@ fun InteractiveTileContainer(
                             }
                         }
                         .graphicsLayer { this.alpha = decorationAlpha }
-                        .anchoredDraggable(
-                            enabled = isDraggable,
-                            state = resizingState.anchoredDraggableState,
-                            orientation = Orientation.Horizontal,
-                        )
                         .thenIf(!QsEditModeHoverFixes.isEnabled) {
                             Modifier.clickable(enabled = isClickable, onClick = onClick)
-                        }
-                        .thenIf(tileState == Selected) {
-                            Modifier.dragSpy(
-                                onDragStart = resizingState::dragStarted,
-                                onDragEnd = resizingState::dragEnded,
-                            )
                         }
                         .semantics { contentDescription?.let { this.contentDescription = it } }
                 ) {
@@ -286,7 +267,6 @@ private fun MinimumInteractiveSizeComponent(
     angle: () -> Float,
     offset: () -> Offset,
     modifier: Modifier = Modifier,
-    excludeSystemGesture: Boolean = false,
     isClickable: Boolean,
     onClick: () -> Unit = {},
     rippleRadius: Dp,
@@ -314,9 +294,6 @@ private fun MinimumInteractiveSizeComponent(
                             position.y.roundToInt() - placeable.height / 2,
                         )
                     }
-                }
-                .thenIf(excludeSystemGesture) {
-                    Modifier.systemGestureExclusion { Rect(Offset.Zero, it.size.toSize()) }
                 }
                 .borderOnFocus(
                     color = MaterialTheme.colorScheme.secondary,
@@ -460,18 +437,14 @@ private object SelectionDefaults {
     val BadgeIconSize = 16.sp
     val BadgeXOffset = -4.dp
     val BadgeYOffset = 4.dp
-    val ResizingPillWidth = 8.dp
-    val ResizingPillHeight = 16.dp
-    val ResizingPillRippleRadius = 16.dp
     const val BADGE_ANGLE_RAD = -.8f
-    const val RESIZING_PILL_ANGLE_RAD = 0f
 
     @Composable
     @ReadOnlyComposable
     fun TileState.decoration(): Decoration {
         return when (this) {
             Removable -> removalBadge()
-            Selected -> resizingHandle()
+            Selected,
             Placeable -> placeable()
             New,
             None,
@@ -491,22 +464,6 @@ private object SelectionDefaults {
                 rippleRadius = BadgeSize / 2,
                 angle = BADGE_ANGLE_RAD,
                 offset = Offset(BadgeXOffset.toPx(), BadgeYOffset.toPx()),
-            )
-        }
-    }
-
-    @Composable
-    @ReadOnlyComposable
-    fun resizingHandle(): VisibleDecoration {
-        return with(LocalDensity.current) {
-            VisibleDecoration(
-                iconAlpha = 0f,
-                borderAlpha = 1f,
-                color = MaterialTheme.colorScheme.primary,
-                size = Size(ResizingPillWidth.toPx(), ResizingPillHeight.toPx()),
-                rippleRadius = ResizingPillRippleRadius,
-                angle = RESIZING_PILL_ANGLE_RAD,
-                offset = Offset(-SelectedBorderWidth.toPx(), 0f),
             )
         }
     }
