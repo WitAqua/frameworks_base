@@ -38,6 +38,7 @@ import com.android.systemui.qs.pipeline.shared.TileSpec
 class EditTileListState(
     initialTiles: List<EditTileViewModel>,
     initialLargeTiles: Set<TileSpec>,
+    initialTallTiles: Set<TileSpec> = emptySet(),
     val columns: Int,
     val largeTilesSpan: Int,
 ) : DragAndDropState {
@@ -59,16 +60,24 @@ class EditTileListState(
         get() = draggedCell != null
 
     private val _tiles: SnapshotStateList<GridCell> =
-        initialTiles.toGridCells(initialLargeTiles).toMutableStateList()
+        initialTiles.toGridCells(initialLargeTiles, initialTallTiles).toMutableStateList()
     val tiles: List<GridCell> = _tiles
 
     var largeTilesSpecs: Set<TileSpec> = initialLargeTiles
         private set
 
-    /** Update the grid with this new list of tiles and new set of large tileSpecs. */
-    fun updateTiles(tiles: List<EditTileViewModel>, largeTiles: Set<TileSpec>) {
+    var tallTilesSpecs: Set<TileSpec> = initialTallTiles
+        private set
+
+    /** Update the grid with this new list of tiles and new sets of sized tileSpecs. */
+    fun updateTiles(
+        tiles: List<EditTileViewModel>,
+        largeTiles: Set<TileSpec>,
+        tallTiles: Set<TileSpec> = emptySet(),
+    ) {
         largeTilesSpecs = largeTiles
-        tiles.toGridCells(largeTiles).let {
+        tallTilesSpecs = tallTiles
+        tiles.toGridCells(largeTiles, tallTiles).let {
             _tiles.apply {
                 clear()
                 addAll(it)
@@ -120,6 +129,18 @@ class EditTileListState(
 
             _tiles[fromIndex] = cell.copy(width = if (toIcon) 1 else largeTilesSpan)
             regenerateGrid(fromIndex)
+        }
+    }
+
+    /** Resize the height of the tile corresponding to the [TileSpec] to [toTall] */
+    fun resizeTileHeight(tileSpec: TileSpec, toTall: Boolean) {
+        val fromIndex = indexOf(tileSpec)
+        if (fromIndex != INVALID_INDEX) {
+            val cell = _tiles[fromIndex] as TileGridCell
+            val height = if (toTall) 2 else 1
+            if (cell.height == height) return
+
+            _tiles[fromIndex] = cell.copy(height = height)
         }
     }
 
@@ -216,9 +237,16 @@ class EditTileListState(
         }
     }
 
-    private fun List<EditTileViewModel>.toGridCells(largeTiles: Set<TileSpec>): List<GridCell> {
+    private fun List<EditTileViewModel>.toGridCells(
+        largeTiles: Set<TileSpec>,
+        tallTiles: Set<TileSpec>,
+    ): List<GridCell> {
         return map {
-                SizedTileImpl(it, if (largeTiles.contains(it.tileSpec)) largeTilesSpan else 1)
+                SizedTileImpl(
+                    it,
+                    width = if (largeTiles.contains(it.tileSpec)) largeTilesSpan else 1,
+                    height = if (tallTiles.contains(it.tileSpec)) 2 else 1,
+                )
             }
             .toGridCells(columns)
     }

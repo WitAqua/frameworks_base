@@ -30,12 +30,14 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.integerResource
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -84,7 +86,10 @@ constructor(
                 delegateGridViewModel.splitIntoPages(tiles, rows)
             }
 
-        val pagerState = rememberPagerState(0) { pages.size }
+        // Recreate pager state on layout direction change (live force RTL toggle):
+        // retained scroll offset sign conventions flip with direction.
+        val layoutDirection = LocalLayoutDirection.current
+        val pagerState = key(layoutDirection) { rememberPagerState(0) { pages.size } }
 
         LaunchedEffect(listening, pagerState) {
             snapshotFlow { listening() }
