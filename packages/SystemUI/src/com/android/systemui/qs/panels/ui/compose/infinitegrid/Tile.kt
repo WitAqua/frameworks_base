@@ -52,6 +52,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -59,6 +60,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -67,11 +69,13 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.util.trace
 import com.android.app.tracing.coroutines.launchTraced as launch
 import com.android.compose.animation.Expandable
 import com.android.compose.animation.bounceable
 import com.android.compose.animation.rememberExpandableController
+import com.android.compose.animation.scene.AnimatedState
 import com.android.compose.animation.scene.ContentScope
 import com.android.compose.modifiers.thenIf
 import com.android.compose.theme.LocalAndroidColorScheme
@@ -139,6 +143,7 @@ private val TileViewModel.traceName
 fun ContentScope.Tile(
     tile: TileViewModel,
     iconOnly: Boolean,
+    heightSpan: Int = 1,
     squishiness: () -> Float,
     coroutineScope: CoroutineScope,
     bounceableInfo: BounceableInfo,
@@ -148,6 +153,7 @@ fun ContentScope.Tile(
     requestToggleTextFeedback: (TileSpec) -> Unit = {},
     detailsViewModel: DetailsViewModel?,
     enableRevealEffect: Boolean = false,
+    animatedSpanHeight: AnimatedState<Dp>? = null,
 ) {
     trace(tile.traceName) {
         val currentBounceableInfo by rememberUpdatedState(bounceableInfo)
@@ -268,6 +274,8 @@ fun ContentScope.Tile(
                 // dual target tile. These don't toggle on main click.
                 val bounceContainer = uiState.isToggleable && (iconOnly || !isDualTarget)
                 TileContainer(
+                    heightSpan = heightSpan,
+                    animatedSpanHeight = animatedSpanHeight,
                     interactionSource = interactionSource.takeIf { bounceContainer },
                     onClick = onClick@{
                             if (!isClickable) return@onClick
@@ -340,6 +348,7 @@ fun ContentScope.Tile(
                             accessibilityUiState = uiState.accessibilityUiState,
                             squishiness = squishiness,
                             isVisible = isVisible,
+                            isTall = heightSpan > 1,
                             textScale = { currentBounceableInfo.bounceable.textBounceScale },
                             modifier =
                                 Modifier.largeTilePadding(
@@ -386,12 +395,39 @@ fun TileContainer(
     isDualTarget: Boolean,
     interactionSource: MutableInteractionSource?,
     modifier: Modifier = Modifier,
+    heightSpan: Int = 1,
+    animatedSpanHeight: AnimatedState<Dp>? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val rowSpacing = dimensionResource(R.dimen.qs_tile_margin_vertical)
+    val spanHeight = TileHeight * heightSpan + rowSpacing * (heightSpan - 1)
+    val animatedHeight = animateDpAsState(spanHeight, label = "QSTileHeight")
     Box(
         modifier =
             modifier
-                .height(TileHeight)
+                // Height follows the shared element value during the QQS/QS
+                // transition, where the span height differs between scenes
+                // for clamped tall tiles. Content is only ever measured at
+                // the span height, so without this the icon stays pinned to
+                // the top row while the tile bounds morph and jumps to the
+                // center when the scene switch completes. The spring covers
+                // height changes within one scene. Read in layout so the
+                // height tracks the transition every frame.
+                .layout { measurable, constraints ->
+                    val elementHeight = animatedSpanHeight?.value ?: spanHeight
+                    val height = animatedHeight.value + (elementHeight - spanHeight)
+                    val heightPx = height.roundToPx().coerceAtLeast(0)
+                    val placeable =
+                        measurable.measure(
+                            Constraints(
+                                minWidth = constraints.minWidth,
+                                maxWidth = constraints.maxWidth,
+                                minHeight = heightPx,
+                                maxHeight = heightPx,
+                            )
+                        )
+                    layout(placeable.width, heightPx) { placeable.place(0, 0) }
+                }
                 .fillMaxWidth()
                 .tileCombinedClickable(
                     onClick = onClick ?: {},

@@ -24,18 +24,29 @@ import kotlinx.coroutines.flow.StateFlow
 
 interface IconTilesViewModel {
     val largeTiles: StateFlow<Set<TileSpec>>
+    val tallTiles: StateFlow<Set<TileSpec>>
 
     fun isIconTile(spec: TileSpec): Boolean
 
+    fun isTallTile(spec: TileSpec): Boolean
+
     fun resize(spec: TileSpec, toIcon: Boolean)
+
+    fun resizeHeight(spec: TileSpec, toTall: Boolean)
 }
 
 @SysUISingleton
 class IconTilesViewModelImpl @Inject constructor(private val interactor: IconTilesInteractor) :
     IconTilesViewModel {
     override val largeTiles = interactor.largeTilesSpecs
+    override val tallTiles = interactor.tallTilesSpecs
 
     override fun isIconTile(spec: TileSpec): Boolean = interactor.isIconTile(spec)
 
+    override fun isTallTile(spec: TileSpec): Boolean = interactor.isTallTile(spec)
+
     override fun resize(spec: TileSpec, toIcon: Boolean) = interactor.resize(spec, toIcon)
+
+    override fun resizeHeight(spec: TileSpec, toTall: Boolean) =
+        interactor.resizeHeight(spec, toTall)
 }

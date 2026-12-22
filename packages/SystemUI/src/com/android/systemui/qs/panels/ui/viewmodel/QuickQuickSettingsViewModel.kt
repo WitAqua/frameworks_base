@@ -26,7 +26,7 @@ import com.android.systemui.media.remedia.ui.compose.MediaUiBehavior
 import com.android.systemui.media.remedia.ui.viewmodel.MediaCarouselVisibility
 import com.android.systemui.qs.panels.domain.interactor.QuickQuickSettingsRowInteractor
 import com.android.systemui.qs.panels.shared.model.SizedTileImpl
-import com.android.systemui.qs.panels.shared.model.splitInRowsSequence
+import com.android.systemui.qs.panels.shared.model.packTiles
 import com.android.systemui.qs.pipeline.domain.interactor.CurrentTilesInteractor
 import com.android.systemui.qs.pipeline.shared.TileSpec
 import dagger.assisted.AssistedFactory
@@ -55,6 +55,8 @@ constructor(
 
     private val largeTiles by iconTilesViewModel.largeTiles.hydratedStateOf()
 
+    private val tallTiles by iconTilesViewModel.tallTiles.hydratedStateOf()
+
     private val rows: Int
         get() =
             if (mediaInRowViewModel.shouldMediaShowInRow) {
@@ -74,9 +76,26 @@ constructor(
     private val currentTiles by tilesInteractor.currentTiles.hydratedStateOf()
 
     val tileViewModels by derivedStateOf {
-        currentTiles
-            .map { SizedTileImpl(TileViewModel(it.tile, it.spec, it.expandable), it.spec.width()) }
-            .let { splitInRowsSequence(it, columns).take(rows).toList().flatten() }
+        val sizedTiles =
+            currentTiles.map {
+                SizedTileImpl(
+                    TileViewModel(it.tile, it.spec, it.expandable),
+                    it.spec.width(),
+                    it.spec.height(),
+                )
+            }
+        // Keep tiles starting within the row limit. A tall tile starting in the last row
+        // is shown one row high so it fits the QQS area; its stored size is unchanged.
+        val placements = packTiles(sizedTiles, columns)
+        sizedTiles.mapIndexedNotNull { index, sizedTile ->
+            val row = placements[index].row
+            when {
+                row >= rows -> null
+                row == rows - 1 && sizedTile.height > 1 ->
+                    SizedTileImpl(sizedTile.tile, sizedTile.width, height = 1)
+                else -> sizedTile
+            }
+        }
     }
 
     override suspend fun onActivated() {
@@ -92,6 +111,8 @@ constructor(
     }
 
     private fun TileSpec.width(): Int = if (largeTiles.contains(this)) largeTilesSpan else 1
+
+    private fun TileSpec.height(): Int = if (tallTiles.contains(this)) 2 else 1
 
     companion object {
         /** Behavior of the media carousel in quick quick settings */

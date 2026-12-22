@@ -20,8 +20,8 @@ import com.android.systemui.lifecycle.ExclusiveActivatable
 import com.android.systemui.lifecycle.Hydrator
 import com.android.systemui.media.controls.ui.controller.MediaHierarchyManager.Companion.LOCATION_QS
 import com.android.systemui.qs.panels.shared.model.SizedTileImpl
+import com.android.systemui.qs.panels.shared.model.packTiles
 import com.android.systemui.qs.panels.ui.dialog.QSResetDialogDelegate
-import com.android.systemui.qs.panels.ui.viewmodel.PaginatableViewModel.Companion.splitInRows
 import com.android.systemui.qs.pipeline.shared.TileSpec
 import com.android.systemui.qs.ui.viewmodel.QuickSettingsContainerViewModel
 import dagger.assisted.AssistedFactory
@@ -55,21 +55,41 @@ constructor(
                 columnsWithMediaViewModel.columns,
                 columnsWithMediaViewModel.largeSpan,
                 iconTilesViewModel.largeTilesState.value,
+                iconTilesViewModel.tallTilesState.value,
             )
 
     override fun splitIntoPages(tiles: List<TileViewModel>, rows: Int): List<List<TileViewModel>> {
-        return splitInRows(
-                tiles.map { SizedTileImpl(it, widthOf(it.spec)) },
-                columnsWithMediaViewModel.columns,
-            )
-            .chunked(rows)
-            .map { it.flatten().map { it.tile } }
+        val columns = columnsWithMediaViewModel.columns
+        val pages = mutableListOf<List<TileViewModel>>()
+        var remaining = tiles
+        while (remaining.isNotEmpty()) {
+            val sized = remaining.map { SizedTileImpl(it, widthOf(it.spec), heightOf(it.spec)) }
+            val placements = packTiles(sized, columns)
+            // A page holds the tiles that fit within [rows] packed rows.
+            val pageSize =
+                placements.indices.firstOrNull {
+                    placements[it].row + sized[it].height > rows
+                } ?: -1
+            if (pageSize == -1) {
+                pages.add(remaining)
+                break
+            }
+            // Always make progress, even if a single tile is taller than a page.
+            val take = maxOf(pageSize, 1)
+            pages.add(remaining.take(take))
+            remaining = remaining.drop(take)
+        }
+        return pages
     }
 
     private fun widthOf(spec: TileSpec): Int {
         return if (iconTilesViewModel.largeTilesState.value.contains(spec))
             columnsWithMediaViewModel.largeSpan
         else 1
+    }
+
+    private fun heightOf(spec: TileSpec): Int {
+        return if (iconTilesViewModel.tallTilesState.value.contains(spec)) 2 else 1
     }
 
     override suspend fun onActivated(): Nothing {

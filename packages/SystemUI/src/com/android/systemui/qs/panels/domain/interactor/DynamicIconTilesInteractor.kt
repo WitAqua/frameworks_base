@@ -50,7 +50,10 @@ constructor(
             }
             .filter { it.isNotEmpty() }
             .onEach { logChange(it) }
-            .collect { removedTiles -> iconTilesInteractor.removeLargeTiles(removedTiles) }
+            .collect { removedTiles ->
+                iconTilesInteractor.removeLargeTiles(removedTiles)
+                iconTilesInteractor.removeTallTiles(removedTiles)
+            }
     }
 
     @AssistedFactory

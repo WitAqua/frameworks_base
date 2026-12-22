@@ -46,6 +46,7 @@ object QuickSettings {
 
     object SharedValues {
         val TilesSquishiness = ValueKey("QuickSettingsTileSquishiness")
+        val TileHeight = ValueKey("QuickSettingsTileHeight")
 
         object SquishinessValues {
             val Default = 1f
