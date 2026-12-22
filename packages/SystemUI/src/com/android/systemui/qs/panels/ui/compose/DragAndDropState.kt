@@ -22,8 +22,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.draganddrop.dragAndDropSource
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.lazy.grid.LazyGridItemInfo
-import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -35,7 +33,9 @@ import androidx.compose.ui.draganddrop.DragAndDropTransferData
 import androidx.compose.ui.draganddrop.mimeTypes
 import androidx.compose.ui.draganddrop.toAndroidDragEvent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.toRect
 import com.android.systemui.qs.panels.shared.model.SizedTile
 import com.android.systemui.qs.panels.ui.viewmodel.EditTileViewModel
@@ -103,22 +103,28 @@ fun Modifier.dragAndDropRemoveZone(
     )
 }
 
+/** A tile's bounds within the edit grid, for drag targeting. */
+data class TileItemRect(val index: Int, val rect: IntRect, val span: Int)
+
 /**
- * Registers a tile list as a [DragAndDropTarget] to receive drop events. Use this on the lazy tile
- * grid to receive drag and drops events.
+ * Registers a tile list as a [DragAndDropTarget] to receive drop events. Use this on the tile grid
+ * to receive drag and drops events.
  *
- * @param gridState The [LazyGridState] of the tile list
+ * @param itemRects The current tile bounds, relative to the grid's top left corner
  * @param contentOffset The [Offset] of the tile list
  * @param dragAndDropState The [DragAndDropState] using the tiles list
  * @param onDrop Callback when a tile is dropped
  */
 @Composable
 fun Modifier.dragAndDropTileList(
-    gridState: LazyGridState,
+    itemRects: () -> List<TileItemRect>,
     contentOffset: () -> Offset,
     dragAndDropState: DragAndDropState,
     onDrop: (TileSpec) -> Unit,
 ): Modifier {
+    val currentItemRects by rememberUpdatedState(itemRects)
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val currentIsRtl by rememberUpdatedState(isRtl)
     val target =
         remember(dragAndDropState) {
             object : DragAndDropTarget {
@@ -139,15 +145,10 @@ fun Modifier.dragAndDropTileList(
 
                     // Drag offset relative to the list's top left corner
                     val relativeDragOffset = offset - contentOffset()
-                    val targetItem =
-                        gridState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
-                            // Check if the drag is on this item
-                            IntRect(item.offset, item.size).toRect().contains(relativeDragOffset)
+                    tileTargetForOffset(currentItemRects(), relativeDragOffset, currentIsRtl)
+                        ?.let { (item, insertAfter) ->
+                            dragAndDropState.onTargeting(item.index, insertAfter)
                         }
-
-                    targetItem?.let {
-                        dragAndDropState.onTargeting(it.index, insertAfter(it, relativeDragOffset))
-                    }
                 }
 
                 override fun onDrop(event: DragAndDropEvent): Boolean {
@@ -175,11 +176,35 @@ private fun DragAndDropEvent.toOffset(): Offset {
     return toAndroidDragEvent().run { Offset(x, y) }
 }
 
-private fun insertAfter(item: LazyGridItemInfo, offset: Offset): Boolean {
-    // We want to insert the tile after the target if we're aiming at the end of a large tile
-    // TODO(ostonge): Verify this behavior in RTL
-    val itemCenter = item.offset.x + item.size.width * .5
-    return item.span != 1 && offset.x > itemCenter
+/**
+ * Finds the tile to target for a pointer at [offset] in grid coordinates, and whether to insert
+ * after it. Falls back to the nearest tile so empty cells, gaps and the area past the last tile
+ * are valid drop positions too.
+ */
+fun tileTargetForOffset(
+    itemRects: List<TileItemRect>,
+    offset: Offset,
+    isRtl: Boolean,
+): Pair<TileItemRect, Boolean>? {
+    val item =
+        itemRects.firstOrNull { it.rect.toRect().contains(offset) }
+            ?: itemRects.minByOrNull { distanceSquared(it.rect, offset) }
+            ?: return null
+    return item to insertAfter(item, offset, isRtl)
+}
+
+private fun distanceSquared(rect: IntRect, offset: Offset): Float {
+    val dx = maxOf(rect.left - offset.x, 0f, offset.x - rect.right)
+    val dy = maxOf(rect.top - offset.y, 0f, offset.y - rect.bottom)
+    return dx * dx + dy * dy
+}
+
+private fun insertAfter(item: TileItemRect, offset: Offset, isRtl: Boolean): Boolean {
+    // Insert after the target when aiming past it: below it, or at its end side.
+    if (offset.y > item.rect.bottom) return true
+    if (offset.y < item.rect.top) return false
+    val itemCenter = item.rect.left + item.rect.width * .5
+    return if (isRtl) offset.x < itemCenter else offset.x > itemCenter
 }
 
 @OptIn(ExperimentalFoundationApi::class)

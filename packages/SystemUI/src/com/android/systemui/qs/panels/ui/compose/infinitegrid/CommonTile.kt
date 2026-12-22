@@ -31,14 +31,15 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -74,7 +75,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -86,6 +90,8 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.android.compose.modifiers.size
@@ -96,8 +102,6 @@ import com.android.systemui.common.ui.compose.Icon
 import com.android.systemui.common.ui.compose.load
 import com.android.systemui.compose.modifiers.sysuiResTag
 import com.android.systemui.flags.DesktopSizing
-import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults.SideIconHeight
-import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults.SideIconWidth
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults.TILE_INITIAL_DELAY_MILLIS
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults.TILE_MARQUEE_ITERATIONS
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults.TileEndPadding
@@ -107,6 +111,7 @@ import com.android.systemui.qs.panels.ui.viewmodel.AccessibilityUiState
 import com.android.systemui.qs.ui.compose.borderOnFocus
 import com.android.systemui.res.R
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import platform.test.motion.compose.values.MotionTestValueKey
 import platform.test.motion.compose.values.motionTestValues
 
@@ -114,6 +119,9 @@ private const val TEST_TAG_TILE_ICON = "qs_tile_icon"
 private const val TEST_TAG_TOGGLE = "qs_tile_toggle_target"
 private const val TEST_TAG_SMALL = "qs_tile_small"
 private const val TEST_TAG_LARGE = "qs_tile_large"
+
+// Gap between the icon and the labels on tall tiles.
+private val TallTileLabelTopPadding = 12.dp
 
 @Composable
 fun LargeTileContent(
@@ -132,16 +140,12 @@ fun LargeTileContent(
     onLongClick: (() -> Unit)? = null,
 ) {
     val isDualTarget = toggleClick != null
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = tileHorizontalArrangement(),
-        modifier = modifier,
-    ) {
-        // Icon
-        val longPressLabel = longPressLabelSettings().takeIf { onLongClick != null }
-        val animatedBackgroundColor by
-            animateColorAsState(colors.iconBackground, label = "QSTileDualTargetBackgroundColor")
-        val focusBorderColor = MaterialTheme.colorScheme.secondary
+    val longPressLabel = longPressLabelSettings().takeIf { onLongClick != null }
+    val animatedBackgroundColor by
+        animateColorAsState(colors.iconBackground, label = "QSTileDualTargetBackgroundColor")
+    val focusBorderColor = MaterialTheme.colorScheme.secondary
+
+    val iconContent: @Composable () -> Unit = {
         Box(
             modifier =
                 Modifier.size(CommonTileDefaults.ToggleTargetSize).thenIf(isDualTarget) {
@@ -177,22 +181,122 @@ fun LargeTileContent(
                 modifier = Modifier.align(Alignment.Center),
             )
         }
+    }
 
-        // Labels
+    // Icon and labels move between the tall (icon top, labels below, centered) and
+    // single-row (icon left, labels right) layouts with animated placement.
+    val density = LocalDensity.current
+    val iconSize = CommonTileDefaults.ToggleTargetSize
+    var labelsSize by remember { mutableStateOf(IntSize.Zero) }
+    BoxWithConstraints(
+        modifier = modifier.fillMaxSize(),
+        // Absolute offsets below already mirror for RTL; keep alignment physical.
+        contentAlignment = androidx.compose.ui.AbsoluteAlignment.TopLeft,
+    ) {
+        val widthPx = with(density) { maxWidth.roundToPx() }
+        val heightPx = with(density) { maxHeight.roundToPx() }
+        val iconPx = with(density) { iconSize.roundToPx() }
+        val gapPx = with(density) { CommonTileDefaults.TileArrangementPadding.roundToPx() }
+        val tallGapPx = with(density) { TallTileLabelTopPadding.roundToPx() }
+        val sideWidthPx = with(density) { CommonTileDefaults.SideIconWidth.roundToPx() }
+        val sideHeightPx = with(density) { CommonTileDefaults.SideIconHeight.roundToPx() }
+
+        val contentHeight =
+            iconPx + tallGapPx + labelsSize.height + if (sideDrawable != null) sideHeightPx else 0
+        val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+        // Mirror horizontal placement in RTL.
+        fun mirrorX(x: Int, childWidth: Int): Int = if (isRtl) widthPx - x - childWidth else x
+        // Interpolate placement by the current height so the icon and labels
+        // move in lockstep with the tile height animation instead of running
+        // a separate spring that lags or jumps relative to the tile bounds.
+        val singleHeightPx = with(density) { CommonTileDefaults.TileHeight.roundToPx() }
+        val rowSpacingPx =
+            with(density) { dimensionResource(R.dimen.qs_tile_margin_vertical).roundToPx() }
+        val tallFraction =
+            ((heightPx - singleHeightPx).toFloat() / (singleHeightPx + rowSpacingPx)).coerceIn(
+                0f,
+                1f,
+            )
+        fun lerpOffset(single: IntOffset, tall: IntOffset): IntOffset =
+            IntOffset(
+                (single.x + (tall.x - single.x) * tallFraction).roundToInt(),
+                (single.y + (tall.y - single.y) * tallFraction).roundToInt(),
+            )
+        val iconOffset =
+            lerpOffset(
+                IntOffset(mirrorX(0, iconPx), (heightPx - iconPx) / 2),
+                IntOffset((widthPx - iconPx) / 2, (heightPx - contentHeight) / 2),
+            )
+        // The labels column always fills its widthIn max, so compute its width
+        // instead of using the measured size: the measured size lags a frame
+        // behind bounce width changes and shifts the labels in RTL.
+        val singleLabelsWidthPx =
+            widthPx - iconPx - gapPx - if (sideDrawable != null) sideWidthPx + gapPx else 0
+        val labelsWidthPx =
+            (singleLabelsWidthPx + (widthPx - singleLabelsWidthPx) * tallFraction).roundToInt()
+        val labelsOffset =
+            lerpOffset(
+                IntOffset(
+                    mirrorX(iconPx + gapPx, singleLabelsWidthPx),
+                    (heightPx - labelsSize.height) / 2,
+                ),
+                IntOffset(0, (heightPx - contentHeight) / 2 + iconPx + tallGapPx),
+            )
+        val sideOffset =
+            lerpOffset(
+                IntOffset(
+                    mirrorX(widthPx - sideWidthPx, sideWidthPx),
+                    (heightPx - sideHeightPx) / 2,
+                ),
+                IntOffset(
+                    (widthPx - sideWidthPx) / 2,
+                    (heightPx - contentHeight) / 2 + iconPx + tallGapPx + labelsSize.height,
+                ),
+            )
+
+        // Physical translation: Modifier.offset would mirror again in RTL.
+        Box(
+            Modifier.graphicsLayer {
+                translationX = iconOffset.x.toFloat()
+                translationY = iconOffset.y.toFloat()
+            }
+        ) {
+            iconContent()
+        }
         LargeTileLabels(
             label = label,
             secondaryLabel = secondaryLabel,
             colors = colors,
             accessibilityUiState = accessibilityUiState,
             isVisible = isVisible,
-            modifier = Modifier.weight(1f).bounceScale(TransformOrigin(0f, .5f), textScale),
+            centerFraction = tallFraction,
+            modifier =
+                Modifier.graphicsLayer {
+                        translationX = labelsOffset.x.toFloat()
+                        translationY = labelsOffset.y.toFloat()
+                    }
+                    .widthIn(max = with(density) { labelsWidthPx.toDp() })
+                    .onSizeChanged { labelsSize = it }
+                    .bounceScale(
+                        TransformOrigin(
+                            (if (isRtl) 1f else 0f) +
+                                (0.5f - (if (isRtl) 1f else 0f)) * tallFraction,
+                            0.5f * (1f - tallFraction),
+                        ),
+                        textScale,
+                    ),
         )
-
         if (sideDrawable != null) {
             Image(
                 painter = rememberDrawablePainter(sideDrawable),
                 contentDescription = null,
-                modifier = Modifier.width(SideIconWidth).height(SideIconHeight),
+                modifier =
+                    Modifier.graphicsLayer {
+                            translationX = sideOffset.x.toFloat()
+                            translationY = sideOffset.y.toFloat()
+                        }
+                        .width(CommonTileDefaults.SideIconWidth)
+                        .height(CommonTileDefaults.SideIconHeight),
             )
         }
     }
@@ -207,16 +311,25 @@ fun LargeTileLabels(
     modifier: Modifier = Modifier,
     isVisible: () -> Boolean = { true },
     accessibilityUiState: AccessibilityUiState? = null,
+    centerFraction: Float = 0f,
 ) {
     val animatedLabelColor by animateColorAsState(colors.label, label = "QSTileLabelColor")
     val animatedSecondaryLabelColor by
         animateColorAsState(colors.secondaryLabel, label = "QSTileSecondaryLabelColor")
-    Column(verticalArrangement = Arrangement.Center, modifier = modifier.fillMaxHeight()) {
+    // Alignment interpolates by centerFraction instead of flipping at a
+    // threshold, so the text glides while the tile height animates.
+    Column(
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.Start,
+        // Fill the widthIn max so the centering shift has room to move in.
+        modifier = modifier.fillMaxWidth(),
+    ) {
         TileLabel(
             text = label,
             style = MaterialTheme.typography.titleSmallEmphasized,
             color = { animatedLabelColor },
             isVisible = isVisible,
+            centerFraction = centerFraction,
         )
         if (!TextUtils.isEmpty(secondaryLabel)) {
             TileLabel(
@@ -224,6 +337,7 @@ fun LargeTileLabels(
                 color = { animatedSecondaryLabelColor },
                 style = MaterialTheme.typography.labelMedium,
                 isVisible = isVisible,
+                centerFraction = centerFraction,
                 modifier =
                     Modifier.thenIf(
                         accessibilityUiState?.stateDescription?.contains(secondaryLabel ?: "") ==
@@ -317,8 +431,10 @@ private fun TileLabel(
     style: TextStyle,
     modifier: Modifier = Modifier,
     isVisible: () -> Boolean = { true },
+    centerFraction: Float = 0f,
 ) {
     var textSize by remember { mutableIntStateOf(0) }
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
     val iterations = if (isVisible()) TILE_MARQUEE_ITERATIONS else 0
 
@@ -327,11 +443,15 @@ private fun TileLabel(
         color = color,
         style = style,
         maxLines = 1,
-        onTextLayout = { textSize = it.size.width },
+        onTextLayout = { textSize = it.multiParagraph.getLineWidth(0).roundToInt() },
         modifier =
             modifier
                 .fillMaxWidth()
                 .graphicsLayer {
+                    // Shift start-aligned text toward the center as the tile
+                    // grows tall; sign flips in RTL where start is the right.
+                    val shift = maxOf(0f, (size.width - textSize) / 2f) * centerFraction
+                    translationX = if (isRtl) -shift else shift
                     if (textSize > size.width) {
                         compositingStrategy = CompositingStrategy.Offscreen
                     }

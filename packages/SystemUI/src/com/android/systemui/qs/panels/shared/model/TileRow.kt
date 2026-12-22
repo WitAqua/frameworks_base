@@ -16,10 +16,11 @@
 
 package com.android.systemui.qs.panels.shared.model
 
-/** Represents a tile of type [T] associated with a width */
+/** Represents a tile of type [T] associated with a width and a height, in grid cells */
 interface SizedTile<T> {
     val tile: T
     val width: Int
+    val height: Int
     val isIcon: Boolean
         get() = width == 1
 }
@@ -27,7 +28,57 @@ interface SizedTile<T> {
 data class SizedTileImpl<T>(
     override val tile: T,
     override val width: Int,
+    override val height: Int = 1,
 ) : SizedTile<T>
+
+/** Grid position of a packed tile, in cells. */
+data class TilePlacement(val row: Int, val column: Int)
+
+/**
+ * Packs tiles into a grid with [columns] columns, in list order.
+ *
+ * Each tile goes to the first position at or after the previous tile's position where its width x
+ * height rectangle fits. With all heights equal to 1 this matches the plain flow layout; taller
+ * tiles leave cells below them that later tiles fill.
+ */
+fun <T> packTiles(tiles: List<SizedTile<T>>, columns: Int): List<TilePlacement> {
+    val occupied = mutableListOf<BooleanArray>()
+    fun isFree(row: Int, column: Int, width: Int, height: Int): Boolean {
+        for (r in row until row + height) {
+            if (r >= occupied.size) continue
+            for (c in column until column + width) {
+                if (occupied[r][c]) return false
+            }
+        }
+        return true
+    }
+
+    var scanRow = 0
+    var scanColumn = 0
+    return tiles.map { tile ->
+        check(tile.width <= columns)
+        var row = scanRow
+        var column = scanColumn
+        while (true) {
+            if (column + tile.width > columns) {
+                row++
+                column = 0
+                continue
+            }
+            if (isFree(row, column, tile.width, tile.height)) break
+            column++
+        }
+        while (occupied.size < row + tile.height) occupied.add(BooleanArray(columns))
+        for (r in row until row + tile.height) {
+            for (c in column until column + tile.width) {
+                occupied[r][c] = true
+            }
+        }
+        scanRow = row
+        scanColumn = column
+        TilePlacement(row, column)
+    }
+}
 
 /** Represents a row of [SizedTile] with a maximum width of [columns] */
 class TileRow<T>(private val columns: Int) {
@@ -65,22 +116,20 @@ class TileRow<T>(private val columns: Int) {
 /**
  * Converts a list of [SizedTile] to a sequence of rows based on the number of columns of the grid
  */
-fun <T> splitInRowsSequence(
-    tiles: List<SizedTile<T>>,
-    columns: Int,
-): Sequence<List<SizedTile<T>>> = sequence {
-    val row = TileRow<T>(columns)
-    for (tile in tiles) {
-        check(tile.width <= columns)
-        if (!row.maybeAddTile(tile)) {
-            // Couldn't add tile to previous row, create a row with the current tiles
-            // and start a new one
+fun <T> splitInRowsSequence(tiles: List<SizedTile<T>>, columns: Int): Sequence<List<SizedTile<T>>> =
+    sequence {
+        val row = TileRow<T>(columns)
+        for (tile in tiles) {
+            check(tile.width <= columns)
+            if (!row.maybeAddTile(tile)) {
+                // Couldn't add tile to previous row, create a row with the current tiles
+                // and start a new one
+                yield(row.tiles)
+                row.clear()
+                row.maybeAddTile(tile)
+            }
+        }
+        if (row.tiles.isNotEmpty()) {
             yield(row.tiles)
-            row.clear()
-            row.maybeAddTile(tile)
         }
     }
-    if (row.tiles.isNotEmpty()) {
-        yield(row.tiles)
-    }
-}

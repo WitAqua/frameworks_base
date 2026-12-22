@@ -297,14 +297,19 @@ internal fun <T> animateSharedValueAsState(
         }
     }
 
-    // Update the current value. Note that side effects run after disposable effects, so we know
-    // that the associated maps were created at this point.
+    // Update the current value. The maps are usually created by the disposable effect above,
+    // but a previous instance of this value in the same content may have been disposed after
+    // this instance was created (for instance when the element is recreated in the same
+    // frame), removing the entry and pruning the maps. Recreate them here instead of assuming
+    // they still exist.
     SideEffect {
         if (value == type.unspecifiedValue) {
             error("value is equal to $value, which is the undefined value for this type.")
         }
 
-        sharedValue<T, Any>(layoutImpl, key, element).targetValues[content] = sharedTargetValue
+        val valueMap = layoutImpl.sharedValues.getOrPut(key) { mutableMapOf() }
+        val sharedValue = valueMap.getOrPut(element) { SharedValue(type) } as SharedValue<T, *>
+        sharedValue.targetValues[content] = sharedTargetValue
     }
 
     // Propagate the value to ancestor STLs if this content is the current scene. Note that only
@@ -316,8 +321,10 @@ internal fun <T> animateSharedValueAsState(
             layoutImpl.state.currentScene == content
     ) {
         DisposableEffect(sharedTargetValue) {
-            val valueMap = layoutImpl.sharedValues.getValue(key)
-            val sharedValue = valueMap.getValue(element) as SharedValue<T, *>
+            // The maps may have been pruned by a disposed previous instance, as above.
+            val valueMap = layoutImpl.sharedValues.getOrPut(key) { mutableMapOf() }
+            val sharedValue =
+                valueMap.getOrPut(element) { SharedValue(type) } as SharedValue<T, *>
             val targetValues = sharedValue.targetValues
 
             layoutImpl.ancestors.fastForEach { ancestor ->
@@ -376,18 +383,6 @@ private fun <T, Delta> sharedValueOrNull(
     return layoutImpl.sharedValues[key]?.get(element)?.let { it as SharedValue<T, Delta> }
 }
 
-private fun <T, Delta> sharedValue(
-    layoutImpl: SceneTransitionLayoutImpl,
-    key: ValueKey,
-    element: ElementKey?,
-): SharedValue<T, Delta> {
-    return sharedValueOrNull(layoutImpl, key, element) ?: error(valueReadTooEarlyMessage(key))
-}
-
-private fun valueReadTooEarlyMessage(key: ValueKey) =
-    "Animated value $key was read before its target values were set. This probably " +
-        "means that you are reading it during composition, which you should not do. See the " +
-        "documentation of AnimatedState for more information."
 
 internal class SharedValue<T, Delta>(val type: SharedValueType<T, Delta>) {
     /** The target value of this shared value for each content. */

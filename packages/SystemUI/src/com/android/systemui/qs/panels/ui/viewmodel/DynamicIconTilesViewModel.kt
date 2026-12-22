@@ -38,6 +38,9 @@ constructor(
     val largeTilesState =
         hydrator.hydratedStateOf(traceName = "largeTiles", source = iconTilesViewModel.largeTiles)
 
+    val tallTilesState =
+        hydrator.hydratedStateOf(traceName = "tallTiles", source = iconTilesViewModel.tallTiles)
+
     override suspend fun onActivated(): Nothing {
         coroutineScope {
             launch { hydrator.activate() }

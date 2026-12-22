@@ -19,4 +19,7 @@
 
     <!-- Label for UI element which allows to use lens on screenshot [CHAR LIMIT=30] -->
     <string name="screenshot_lens_label">Lens</string>
+
+    <!-- QS edit mode: accessibility action to toggle a tile between one and two rows -->
+    <string name="accessibility_qs_edit_toggle_tile_height_action">toggle the tile\'s height</string>
 </resources>
