@@ -22,4 +22,8 @@
 
     <!-- QS edit mode: accessibility action to toggle a tile between one and two rows -->
     <string name="accessibility_qs_edit_toggle_tile_height_action">toggle the tile\'s height</string>
+    <!-- Double tap power app list -->
+    <string name="double_tap_power_app_list_title">Apps</string>
+    <string name="double_tap_power_app_list_empty">No apps selected yet. Choose apps in Settings to show them here.</string>
+    <string name="double_tap_power_app_list_open_settings">Open Settings</string>
 </resources>

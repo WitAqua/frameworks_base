@@ -5,4 +5,13 @@
 -->
 <resources>
 
+    <style name="TextAppearance.WitAqua.DoubleTapPower.Title"
+        parent="TextAppearance.Material3.TitleLarge" />
+    <style name="TextAppearance.WitAqua.DoubleTapPower.Body"
+        parent="TextAppearance.Material3.BodyMedium" />
+    <style name="TextAppearance.WitAqua.DoubleTapPower.Label"
+        parent="TextAppearance.Material3.LabelMedium" />
+    <style name="TextAppearance.WitAqua.DoubleTapPower.Action"
+        parent="TextAppearance.Material3.LabelLarge" />
+
 </resources>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: WitAqua
+     SPDX-License-Identifier: Apache-2.0
+-->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+
+    <!-- Double tap power app list -->
+    <string name="double_tap_power_app_list_title">アプリ</string>
+    <string name="double_tap_power_app_list_empty">アプリがまだ選択されていません。設定で表示するアプリを選んでください。</string>
+    <string name="double_tap_power_app_list_open_settings">設定を開く</string>
+</resources>
