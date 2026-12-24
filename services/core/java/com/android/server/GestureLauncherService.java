@@ -26,6 +26,7 @@ import android.app.ActivityOptions;
 import android.app.PendingIntent;
 import android.app.StatusBarManager;
 import android.content.BroadcastReceiver;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -125,6 +126,13 @@ public class GestureLauncherService extends SystemService {
     /** Indicates wallet launch is selected as target action for multi target double tap power. */
     @VisibleForTesting static final int LAUNCH_WALLET_ON_DOUBLE_TAP_POWER = 1;
 
+    /** Indicates app list launch is selected as target action for multi target double tap power. */
+    @VisibleForTesting static final int LAUNCH_APP_LIST_ON_DOUBLE_TAP_POWER = 2;
+
+    private static final ComponentName APP_LIST_ACTIVITY = new ComponentName(
+            "com.android.systemui",
+            "com.android.systemui.witaqua.DoubleTapPowerAppListActivity");
+
     /** Number of taps required to launch the double tap shortcut (either camera or wallet). */
     public static final int DOUBLE_POWER_TAP_COUNT_THRESHOLD = 2;
 
@@ -193,6 +201,9 @@ public class GestureLauncherService extends SystemService {
 
     /** Whether wallet double tap power button gesture is currently enabled. */
     private boolean mWalletDoubleTapPowerEnabled;
+
+    /** Whether app list double tap power button gesture is currently enabled. */
+    private boolean mAppListDoubleTapPowerEnabled;
 
     /**
      * Whether emergency gesture is currently enabled
@@ -282,6 +293,7 @@ public class GestureLauncherService extends SystemService {
             if (launchWalletOptionOnPowerDoubleTap()) {
                 updateWalletDoubleTapPowerEnabled();
             }
+            updateAppListDoubleTapPowerEnabled();
             updateEmergencyGestureEnabled();
             updateEmergencyGesturePowerButtonCooldownPeriodMs();
 
@@ -295,16 +307,14 @@ public class GestureLauncherService extends SystemService {
     }
 
     private void registerContentObservers() {
-        if (launchWalletOptionOnPowerDoubleTap()) {
-            mContext.getContentResolver().registerContentObserver(
-                    Settings.Secure.getUriFor(
-                            Settings.Secure.DOUBLE_TAP_POWER_BUTTON_GESTURE_ENABLED),
-                    false, mSettingObserver, mUserId);
-            mContext.getContentResolver().registerContentObserver(
-                    Settings.Secure.getUriFor(
-                            Settings.Secure.DOUBLE_TAP_POWER_BUTTON_GESTURE),
-                    false, mSettingObserver, mUserId);
-        }
+        mContext.getContentResolver().registerContentObserver(
+                Settings.Secure.getUriFor(
+                        Settings.Secure.DOUBLE_TAP_POWER_BUTTON_GESTURE_ENABLED),
+                false, mSettingObserver, mUserId);
+        mContext.getContentResolver().registerContentObserver(
+                Settings.Secure.getUriFor(
+                        Settings.Secure.DOUBLE_TAP_POWER_BUTTON_GESTURE),
+                false, mSettingObserver, mUserId);
         mContext.getContentResolver().registerContentObserver(
                 Settings.Secure.getUriFor(Settings.Secure.CAMERA_GESTURE_DISABLED),
                 false, mSettingObserver, mUserId);
@@ -352,6 +362,14 @@ public class GestureLauncherService extends SystemService {
         boolean enabled = isWalletDoubleTapPowerSettingEnabled(mContext, mUserId);
         synchronized (this) {
             mWalletDoubleTapPowerEnabled = enabled;
+        }
+    }
+
+    @VisibleForTesting
+    void updateAppListDoubleTapPowerEnabled() {
+        boolean enabled = isAppListDoubleTapPowerSettingEnabled(mContext, mUserId);
+        synchronized (this) {
+            mAppListDoubleTapPowerEnabled = enabled;
         }
     }
 
@@ -518,6 +536,15 @@ public class GestureLauncherService extends SystemService {
                 == LAUNCH_WALLET_ON_DOUBLE_TAP_POWER;
     }
 
+    /** Checks if the app list should be launched on double tap of the power button. */
+    public static boolean isAppListDoubleTapPowerSettingEnabled(Context context, int userId) {
+        return getDoubleTapPowerGestureMode(context.getResources())
+                == DOUBLE_TAP_POWER_MULTI_TARGET_MODE
+                && isMultiTargetDoubleTapPowerGestureSettingEnabled(context, userId)
+                && getDoubleTapPowerGestureAction(context, userId)
+                == LAUNCH_APP_LIST_ON_DOUBLE_TAP_POWER;
+    }
+
     public static boolean isCameraLiftTriggerSettingEnabled(Context context, int userId) {
         return isCameraLiftTriggerEnabled(context.getResources())
                 && (Settings.Secure.getIntForUser(context.getContentResolver(),
@@ -668,6 +695,7 @@ public class GestureLauncherService extends SystemService {
         }
         boolean launchCamera = false;
         boolean launchWallet = false;
+        boolean launchAppList = false;
         boolean launchEmergencyGesture = false;
         boolean intercept = false;
         long powerTapInterval;
@@ -734,6 +762,11 @@ public class GestureLauncherService extends SystemService {
                     && mPowerButtonConsecutiveTaps == DOUBLE_POWER_TAP_COUNT_THRESHOLD) {
                 launchWallet = true;
                 intercept = interactive;
+            } else if (mAppListDoubleTapPowerEnabled
+                    && powerTapInterval < POWER_DOUBLE_TAP_MAX_TIME_MS
+                    && mPowerButtonConsecutiveTaps == DOUBLE_POWER_TAP_COUNT_THRESHOLD) {
+                launchAppList = true;
+                intercept = interactive;
             }
         }
         if (mPowerButtonConsecutiveTaps > 1 || mPowerButtonSlowConsecutiveTaps > 1) {
@@ -760,6 +793,10 @@ public class GestureLauncherService extends SystemService {
             if (launchWallet) {
                 mUiEventLogger.log(GestureLauncherEvent.GESTURE_WALLET_DOUBLE_TAP_POWER);
             }
+        } else if (launchAppList) {
+            Slog.i(TAG, "Power button double tap gesture detected, launching app list. Interval="
+                    + powerTapInterval + "ms");
+            launchAppList = handleAppListGesture();
         } else if (launchEmergencyGesture) {
             Slog.i(TAG, "Emergency gesture detected, launching.");
             launchEmergencyGesture = handleEmergencyGesture();
@@ -775,7 +812,8 @@ public class GestureLauncherService extends SystemService {
                 mPowerButtonSlowConsecutiveTaps);
         mMetricsLogger.histogram("power_double_tap_interval", (int) powerTapInterval);
 
-        outLaunched.value = launchCamera || launchEmergencyGesture || launchWallet;
+        outLaunched.value = launchCamera || launchEmergencyGesture || launchWallet
+                || launchAppList;
         // Intercept power key event if the press is part of a gesture (camera, eGesture) and the
         // user has completed setup.
         return intercept && isUserSetupComplete();
@@ -903,6 +941,26 @@ public class GestureLauncherService extends SystemService {
         }
     }
 
+    @VisibleForTesting
+    boolean handleAppListGesture() {
+        if (!isUserSetupComplete()) {
+            if (DBG) {
+                Slog.d(TAG, "userSetupComplete = false, ignoring app list gesture.");
+            }
+            return false;
+        }
+        Intent intent = new Intent()
+                .setComponent(APP_LIST_ACTIVITY)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        try {
+            mContext.startActivityAsUser(intent, UserHandle.of(mUserId));
+        } catch (RuntimeException e) {
+            Slog.w(TAG, "Failed to launch app list activity", e);
+            return false;
+        }
+        return true;
+    }
+
     /**
      * @return true if emergency gesture UI was launched, false otherwise.
      */
@@ -952,6 +1010,7 @@ public class GestureLauncherService extends SystemService {
                 if (launchWalletOptionOnPowerDoubleTap()) {
                     updateWalletDoubleTapPowerEnabled();
                 }
+                updateAppListDoubleTapPowerEnabled();
                 updateEmergencyGestureEnabled();
                 updateEmergencyGesturePowerButtonCooldownPeriodMs();
             }
@@ -966,6 +1025,7 @@ public class GestureLauncherService extends SystemService {
                 if (launchWalletOptionOnPowerDoubleTap()) {
                     updateWalletDoubleTapPowerEnabled();
                 }
+                updateAppListDoubleTapPowerEnabled();
                 updateEmergencyGestureEnabled();
                 updateEmergencyGesturePowerButtonCooldownPeriodMs();
             }

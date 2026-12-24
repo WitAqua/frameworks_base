@@ -11974,11 +11974,23 @@ public final class Settings {
          * Double tap power button gesture behavior.
          * 0 = Camera launch
          * 1 = Wallet launch
+         * 2 = App list launch
          * @hide
          */
         @Readable
         public static final String DOUBLE_TAP_POWER_BUTTON_GESTURE =
                 "double_tap_power_button_gesture";
+
+        /**
+         * Apps shown by the double tap power button gesture when its behavior is
+         * app list launch. Flattened component names separated by commas, in
+         * display order.
+         *
+         * @hide
+         */
+        @Readable
+        public static final String DOUBLE_TAP_POWER_APP_LIST =
+                "double_tap_power_app_list";
 
         /**
          * Whether the camera launch gesture to double tap the power button when the screen is off
