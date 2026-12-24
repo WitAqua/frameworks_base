@@ -1060,6 +1060,17 @@
                   android:visibleToInstantApps="true">
         </activity>
 
+        <activity android:name=".witaqua.DoubleTapPowerAppListActivity"
+                  android:label="@string/double_tap_power_app_list_title"
+                  android:theme="@android:style/Theme.Translucent.NoTitleBar"
+                  android:exported="false"
+                  android:excludeFromRecents="true"
+                  android:showWhenLocked="true"
+                  android:turnScreenOn="true"
+                  android:launchMode="singleInstance"
+                  android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboard|keyboardHidden"
+                  />
+
         <receiver android:name=".controls.management.ControlsRequestReceiver"
             android:exported="true">
             <intent-filter>
